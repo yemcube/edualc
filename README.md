@@ -82,6 +82,20 @@ usually your first Claude. Sign in to the second one with your email instead.
 Open the Edualc shortcut again. It puts all three back. Opening the plain Claude shortcut always opens your first
 account.
 
+### Can I run two Claude Code accounts in parallel?
+
+In the desktop app, yes: the Code tab in the second app runs on the account you signed in to there. In the terminal you
+don't need Edualc. Claude Code has [a setting for it](https://code.claude.com/docs/en/env-vars):
+
+```powershell
+$env:CLAUDE_CONFIG_DIR = "$env:USERPROFILE\.claude-second"; claude
+```
+
+### What are the other ways to use a second Claude account?
+
+Switching inside Claude (same email only), logging out and in, a second browser profile, or a second Windows user.
+[The page compares them](https://yemcube.tech/edualc#ways).
+
 ### Can I run three accounts?
 
 Not with Edualc. It handles one extra account.
