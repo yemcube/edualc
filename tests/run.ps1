@@ -1,6 +1,6 @@
 # For throwaway test machines only: installs Claude, then Edualc, and closes both as it goes.
-param([ValidateSet('packaged', 'classic', 'none')][string]$Claude)
-$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+param([ValidateSet('packaged', 'setup', 'none')][string]$Install)
+$Claude = $Install; $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
 if (-not $env:CI) { throw 'This closes Claude and changes its install. Only run it on a test machine.' }
 $repo = Split-Path $PSScriptRoot; $out = "$repo\out"; New-Item -ItemType Directory -Force $out | Out-Null
 $edualc = "$env:LOCALAPPDATA\Edualc\Edualc.exe"; $script:failed = 0
@@ -24,7 +24,7 @@ if ($Claude -eq 'none') {
     exit $script:failed
 }
 
-$kind = @{ packaged = 'msix'; classic = 'setup' }[$Claude]
+$kind = @{ packaged = 'msix'; setup = 'setup' }[$Claude]
 $latest = Invoke-RestMethod "https://api.anthropic.com/api/desktop/win32/x64/$kind/latest"
 $file = "$env:RUNNER_TEMP\" + ($latest.url -split '/')[-1]
 Invoke-WebRequest -UseBasicParsing $latest.url -OutFile $file
@@ -36,9 +36,18 @@ if ($Claude -eq 'packaged') {
     New-Item -ItemType Directory "$env:APPDATA\Claude-Account2" | Out-Null; 'x' | Set-Content "$env:APPDATA\Claude-Account2\marker.txt"
     explorer.exe "shell:AppsFolder\$((Get-AppxPackage -Name Claude).PackageFamilyName)!Claude"
 } else {
-    Start-Process $file -ArgumentList '--silent'
-    if (-not (Until 90 { Test-Path "$env:LOCALAPPDATA\AnthropicClaude\claude.exe" })) { throw 'classic Claude did not install' }
-    Start-Sleep 5; if (-not (First)) { Start-Process "$env:LOCALAPPDATA\AnthropicClaude\claude.exe" }
+    # The normal download from claude.ai. It decides by itself which kind of install it makes.
+    Start-Process $file
+    $done = Until 150 { (Test-Path "$env:LOCALAPPDATA\AnthropicClaude\claude.exe") -or (Get-AppxPackage -Name Claude) }
+    Shot 'setup'
+    if (-not $done) { Get-Process | Where-Object MainWindowTitle | Select-Object Name, MainWindowTitle; throw 'ClaudeSetup.exe installed nothing' }
+    $Claude = if (Get-AppxPackage -Name Claude) { 'packaged' } else { 'classic' }
+    "ClaudeSetup.exe made a $Claude install"
+    Start-Sleep 15
+    if (-not (First)) {
+        if ($Claude -eq 'packaged') { explorer.exe "shell:AppsFolder\$((Get-AppxPackage -Name Claude).PackageFamilyName)!Claude" }
+        else { Start-Process "$env:LOCALAPPDATA\AnthropicClaude\claude.exe" }
+    }
 }
 Check 'first Claude runs' (Until 60 { First }) (First).ExecutablePath
 
@@ -48,7 +57,7 @@ Start-Sleep 12
 Check 'both run together' ((First) -and (Second)) "pids $((First).ProcessId), $((Second).ProcessId)"
 $data = if ($Claude -eq 'packaged') { "$env:USERPROFILE\Edualc\Claude-Account2" } else { "$env:APPDATA\Claude-Account2" }
 Check 'data folder in use' (Test-Path "$data\Local State") $data
-if ($Claude -eq 'packaged') { Check 'old folder was brought along' ((Test-Path "$data\marker.txt") -and -not (Test-Path "$env:APPDATA\Claude-Account2")) '' }
+if ($Install -eq 'packaged') { Check 'old folder was brought along' ((Test-Path "$data\marker.txt") -and -not (Test-Path "$env:APPDATA\Claude-Account2")) '' }
 $ids = Ids; $ids
 Check 'own taskbar id' ([bool]($ids -match 'visible=True.*id=Edualc\.Desktop')) ''
 Check 'own icon' ([bool]($ids -match 'visible=True.*icon=[1-9]')) ''

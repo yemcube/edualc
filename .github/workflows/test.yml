@@ -13,12 +13,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        claude: [packaged, classic, none]
+        claude: [packaged, setup, none]
     steps:
       - uses: actions/checkout@v4
       - name: Install Claude and run the checks
         shell: powershell
-        run: .\tests\run.ps1 -Claude ${{ matrix.claude }}
+        run: .\tests\run.ps1 -Install ${{ matrix.claude }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

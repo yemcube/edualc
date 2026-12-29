@@ -252,7 +252,7 @@ static class Program
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 g.DrawImage(b, new Rectangle(0, 0, n, n)); t.Save(ms, ImageFormat.Png); pngs.Add(ms.ToArray());
             }
-        using (var w = new BinaryWriter(File.Create(Ico)))
+        using (var w = new BinaryWriter(File.Create(Path.Combine(Here, "Edualc.ico"))))
         {
             w.Write((short)0); w.Write((short)1); w.Write((short)sizes.Length);
             int off = 6 + 16 * sizes.Length;
