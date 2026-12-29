@@ -12,8 +12,7 @@ It's Claude, backwards. Free, open source, and small enough to read before you r
 
 ## Install
 
-You need 64-bit Windows and the **classic** Claude desktop app ([which one do I have?](#which-claude-do-i-have)).
-Open PowerShell and paste:
+You need 64-bit Windows and the Claude desktop app from [claude.ai/download](https://claude.ai/download). Open PowerShell and paste:
 
 ```powershell
 irm https://raw.githubusercontent.com/yemcube/edualc/main/install.ps1 | iex
@@ -28,20 +27,17 @@ Then:
 The installer builds Edualc on your PC from the two files in [`src/`](src), using the C# compiler that ships with
 Windows. There's no ready-made `.exe` to trust, and no admin rights are needed.
 
-## Which Claude do I have?
+## Which Claude installs work?
 
-Claude for Windows comes in two kinds. Paste this into PowerShell:
+Both kinds, and Edualc finds yours by itself:
 
-```powershell
-Test-Path "$env:LOCALAPPDATA\AnthropicClaude\claude.exe"
-```
+- **Packaged (MSIX)**: what the download from claude.ai installs today.
+- **Classic**: what older installs use, in `%LOCALAPPDATA%\AnthropicClaude`.
 
-- **True**: the classic version. Edualc works.
-- **False**: probably the newer packaged (MSIX) version. **Edualc doesn't support it yet.** The installer notices
-  and changes nothing. Until then, the simplest way to use a second account is claude.ai in a separate browser
-  profile.
-
-Tested on Windows 11 with Claude desktop 20.3155.2. Not tested on Windows 10.
+The packaged one is [tested automatically](.github/workflows/test.yml) on a clean Windows Server 2025 machine with the
+real Claude app: opening, reopening, separate taskbar buttons and uninstalling. The classic one is tested on my own
+Windows 11 PC. Both were checked with Claude desktop 20.3155.2. Not tested: Windows 10, ARM PCs, and signing in on a
+packaged install. If one of those gives you trouble, [tell me](https://github.com/yemcube/edualc/issues).
 
 ## What's separate and what's shared
 
@@ -57,6 +53,9 @@ Tested on Windows 11 with Claude desktop 20.3155.2. Not tested on Windows 10.
   understand. A different data folder means a separate sign-in and a separate running app.
 - A small helper gives the second window its own taskbar identity (Windows calls it an AppUserModelID), so the two
   stop sharing one taskbar button.
+- Newer Claude installs are Windows packages (MSIX), which get a private copy of `AppData`. For those, the second
+  account's data goes in `%USERPROFILE%\Edualc`. If Claude moves your PC from the old kind of install to the new one,
+  Edualc brings the second account's data along the next time you open it.
 - The navy header is a see-through window laid on top. Clicks go straight through it.
 - Claude's own files are never changed. The helper makes no network requests and doesn't read your chats.
 
@@ -107,8 +106,8 @@ The colours and stars are in `Render` in [`src/Header.cs`](src/Header.cs), and t
 irm https://raw.githubusercontent.com/yemcube/edualc/main/uninstall.ps1 | iex
 ```
 
-This keeps the second account's data in `%APPDATA%\Claude-Account2`. Close the second Claude and delete that folder
-if you want it gone too.
+This keeps the second account's data and prints the folder it's in. Close the second Claude and delete that folder if
+you want it gone too.
 
 ## License
 
