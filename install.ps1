@@ -7,18 +7,8 @@ param([switch]$NoLaunch)
 function Install-Edualc([string]$From, [bool]$Launch) {
     $ErrorActionPreference = 'Stop'
     $dir = "$env:LOCALAPPDATA\Edualc"
-    $claude = "$env:LOCALAPPDATA\AnthropicClaude\claude.exe"
     $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 
-    if (-not (Test-Path $claude)) {
-        if (Get-AppxPackage -Name '*Claude*' -ErrorAction SilentlyContinue) {
-            Write-Host 'Your Claude is the packaged (MSIX) version. Edualc only works with the classic version so far.' -ForegroundColor Yellow
-        } else {
-            Write-Host "Claude desktop was not found at $claude" -ForegroundColor Yellow
-        }
-        Write-Host 'Nothing was installed. More: https://github.com/yemcube/edualc#which-claude-do-i-have'
-        return
-    }
     if (-not (Test-Path $csc)) { Write-Host 'The .NET Framework 4 compiler that ships with 64-bit Windows is missing, so Edualc cannot be built.' -ForegroundColor Yellow; return }
 
     New-Item -ItemType Directory -Force $dir | Out-Null
@@ -31,8 +21,14 @@ function Install-Edualc([string]$From, [bool]$Launch) {
     $build = @('/nologo', '/target:winexe', '/r:System.Management.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll', "/out:$new", "$dir\Edualc.cs", "$dir\Header.cs")
     & $csc $build
     if ($LASTEXITCODE) { throw 'Edualc did not build. Please open an issue with the lines above.' }
+    # Finds the classic Claude or the packaged (MSIX) one.
+    if ((Start-Process $new -ArgumentList '--find' -Wait -PassThru).ExitCode -ne 0) {
+        Remove-Item $new, "$dir\Edualc.cs", "$dir\Header.cs"
+        Write-Host 'Claude desktop was not found on this PC. Install it from https://claude.ai/download, open it once, then run this again.' -ForegroundColor Yellow
+        return
+    }
     # The icon is made here, from the Claude icon already on this PC.
-    Start-Process $new -ArgumentList '--make-icon', "`"$claude`"" -Wait
+    Start-Process $new -ArgumentList '--make-icon' -Wait
     & $csc (@("/win32icon:$dir\Edualc.ico") + $build)
     if ($LASTEXITCODE) { throw 'Edualc did not build. Please open an issue with the lines above.' }
 

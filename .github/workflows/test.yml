@@ -1,0 +1,27 @@
+# Installs the real Claude desktop app on a clean Windows machine and checks that Edualc
+# opens a second one with its own data folder, taskbar id and header. Nobody signs in.
+name: test
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        claude: [packaged, classic, none]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Claude and run the checks
+        shell: powershell
+        run: .\tests\run.ps1 -Claude ${{ matrix.claude }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens-${{ matrix.claude }}
+          path: out
+          if-no-files-found: ignore

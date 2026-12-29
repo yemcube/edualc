@@ -11,6 +11,13 @@ foreach ($f in 'Edualc.exe', 'Edualc.new.exe', 'Edualc.ico', 'Edualc.cs', 'Heade
     if (Test-Path "$dir\$f") { Remove-Item "$dir\$f" }
 }
 if ((Test-Path $dir) -and -not (Get-ChildItem $dir -Force)) { Remove-Item $dir }
+$home2 = "$env:USERPROFILE\Edualc"
+if (Test-Path "$home2\Edualc.ico") { Remove-Item "$home2\Edualc.ico" }
+if ((Test-Path $home2) -and -not (Get-ChildItem $home2 -Force)) { Remove-Item $home2 }
 Write-Host 'Edualc is removed.' -ForegroundColor Green
-Write-Host "The second account's sign-in and app data are still in $env:APPDATA\Claude-Account2"
-Write-Host 'To remove those too, close the second Claude and delete that folder.'
+foreach ($data in "$env:APPDATA\Claude-Account2", "$home2\Claude-Account2") {
+    if (Test-Path $data) {
+        Write-Host "The second account's sign-in and app data are still in $data"
+        Write-Host 'To remove those too, close the second Claude and delete that folder.'
+    }
+}

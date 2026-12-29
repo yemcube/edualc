@@ -4,7 +4,9 @@
 //   Edualc.exe --attach                 only look after a Claude that already runs
 //   Edualc.exe --tag <shortcut.lnk>     write the taskbar id into a shortcut
 //   Edualc.exe --check                  write the ids of the live windows to check.txt
-//   Edualc.exe --make-icon <claude.exe> draw Edualc.ico and preview.png
+//   Edualc.exe --make-icon              draw Edualc.ico and preview.png from Claude's icon
+//   Edualc.exe --find                   exit code 0 if a Claude desktop app was found
+// Works with the classic install and with the packaged (MSIX) one.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -22,9 +24,15 @@ static class Program
     const string AppId = "Edualc.Desktop";
     const string Name = "Edualc";
     static readonly string Here = AppDomain.CurrentDomain.BaseDirectory;
-    static readonly string Ico = Path.Combine(Here, "Edualc.ico");
-    static readonly string Data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Claude-Account2");
+    const string DataName = "Claude-Account2";
+    static readonly string RoamingData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), DataName);
     static readonly string Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AnthropicClaude");
+    // Windows gives packaged apps a private copy of AppData, so with the packaged Claude
+    // the data folder and the icon live in %USERPROFILE%\Edualc instead.
+    static readonly string Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Edualc");
+    static readonly string[] Families = { "Claude_pzs8sxrjxfjjc", "AnthropicPBC.Claude_fnn82j28hfe8t" };
+
+    static string Exe = "", Family, Data = RoamingData, Ico = Path.Combine(Here, "Edualc.ico");
 
     [StructLayout(LayoutKind.Sequential, Pack = 4)]
     struct Key { public Guid Fmt; public uint Pid; public Key(uint p) { Fmt = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"); Pid = p; } }
@@ -41,6 +49,13 @@ static class Program
         void SetValue(ref Key k, ref PropVariant v);
         void Commit();
     }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetPackagesByPackageFamily(string family, ref uint count, [Out] IntPtr[] names, ref uint length, IntPtr buffer);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetPackagePathByFullName(string name, ref uint length, StringBuilder path);
+
+    [ComImport, Guid("2E941141-7F97-4756-BA1D-9DECDE894A3D"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IActivator { [PreserveSig] int ActivateApplication([MarshalAs(UnmanagedType.LPWStr)] string id, [MarshalAs(UnmanagedType.LPWStr)] string args, int options, out uint pid); }
+    [ComImport, Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C")] class Activator { }
 
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr c);
     delegate bool EnumProc(IntPtr h, IntPtr l);
@@ -71,10 +86,70 @@ static class Program
         return v.Vt == 31 ? Marshal.PtrToStringUni(v.P) : "(none)";
     }
 
+    // The classic install wins if both are there, because that is where an existing Edualc user started.
+    static bool FindClaude()
+    {
+        string classic = Path.Combine(Root, "claude.exe");
+        if (File.Exists(classic)) { Exe = classic; return true; }
+        foreach (string family in Families)
+        {
+            string dir = PackageFolder(family); if (dir == null) continue;
+            foreach (string sub in new[] { "app\\Claude.exe", "Claude.exe" })
+                if (File.Exists(Path.Combine(dir, sub)))
+                {
+                    Exe = Path.Combine(dir, sub); Family = family;
+                    Data = Path.Combine(Home, DataName); Ico = Path.Combine(Home, "Edualc.ico");
+                    return true;
+                }
+        }
+        return false;
+    }
+
+    static string PackageFolder(string family)
+    {
+        uint count = 0, length = 0;
+        GetPackagesByPackageFamily(family, ref count, null, ref length, IntPtr.Zero);
+        if (count == 0) return null;
+        var names = new IntPtr[count]; IntPtr buffer = Marshal.AllocHGlobal((int)length * 2);
+        try
+        {
+            if (GetPackagesByPackageFamily(family, ref count, names, ref length, buffer) != 0) return null;
+            string name = Marshal.PtrToStringUni(names[count - 1]);
+            uint n = 0; GetPackagePathByFullName(name, ref n, null);
+            var path = new StringBuilder((int)n);
+            return GetPackagePathByFullName(name, ref n, path) == 0 ? path.ToString() : null;
+        }
+        finally { Marshal.FreeHGlobal(buffer); }
+    }
+
+    // Folder and icon outside AppData. If Claude itself moved this PC from the classic app to the
+    // packaged one, bring the second account's folder along so it stays signed in.
+    static void PreparePackaged()
+    {
+        Directory.CreateDirectory(Home);
+        string made = Path.Combine(Here, "Edualc.ico");
+        if (File.Exists(made)) try { File.Copy(made, Ico, true); } catch (IOException) { }
+        if (!Directory.Exists(Data) && Directory.Exists(RoamingData))
+            try { Directory.Move(RoamingData, Data); } catch (IOException) { Data = RoamingData; } catch (UnauthorizedAccessException) { Data = RoamingData; }
+    }
+
+    static void StartClaude()
+    {
+        string args = "--user-data-dir=\"" + Data + "\"";
+        if (Family != null)
+        {
+            uint pid;
+            if (((IActivator)new Activator()).ActivateApplication(Family + "!Claude", args, 2, out pid) >= 0) return;
+        }
+        Process.Start(new ProcessStartInfo(Exe, args) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(Exe) });
+    }
+
     [STAThread]
     static int Main(string[] a)
     {
-        if (a.Length == 2 && a[0] == "--make-icon") { MakeIcon(a[1]); return 0; }
+        bool found = FindClaude();
+        if (a.Length == 1 && a[0] == "--find") return found ? 0 : 1;
+        if (a.Length == 1 && a[0] == "--make-icon") { MakeIcon(Exe); return 0; }
         if (a.Length == 2 && a[0] == "--tag")
         {
             IPropertyStore s; SHGetPropertyStoreFromParsingName(a[1], IntPtr.Zero, 2, ref Iid, out s);
@@ -82,7 +157,7 @@ static class Program
         }
         if (a.Length == 1 && a[0] == "--check")
         {
-            var sb = new StringBuilder(); uint pid = FindApp(); sb.AppendLine("pid " + pid);
+            var sb = new StringBuilder(); uint pid = FindApp(); sb.AppendLine("pid " + pid + (Family == null ? " classic " : " packaged ") + Exe);
             foreach (var h in Windows(pid))
             {
                 var t = new StringBuilder(200); GetWindowText(h, t, 200);
@@ -95,13 +170,14 @@ static class Program
         }
 
         SetProcessDpiAwarenessContext((IntPtr)(-4));
-        if (!File.Exists(Path.Combine(Root, "claude.exe")))
+        if (!found)
         {
-            System.Windows.Forms.MessageBox.Show("Claude desktop was not found in " + Root + ".\n\nEdualc needs the classic version of the app.", Name);
+            System.Windows.Forms.MessageBox.Show("Claude desktop was not found on this PC. Install it from claude.ai, then try again.", Name);
             return 1;
         }
+        if (Family != null) PreparePackaged();
         // Claude's single-instance lock turns a repeat start into "show the open window".
-        if (!(a.Length == 1 && a[0] == "--attach")) Process.Start(new ProcessStartInfo(Path.Combine(Root, "claude.exe"), "--user-data-dir=\"" + Data + "\"") { UseShellExecute = false, WorkingDirectory = Root });
+        if (!(a.Length == 1 && a[0] == "--attach")) StartClaude();
 
         bool first;
         using (var m = new Mutex(true, "Local\\Edualc.Helper", out first))
@@ -137,7 +213,9 @@ static class Program
             foreach (ManagementObject o in q.Get())
             {
                 string c = o["CommandLine"] as string ?? "", e = o["ExecutablePath"] as string ?? "";
-                if (e.StartsWith(Root + "\\app-", StringComparison.OrdinalIgnoreCase) && c.Contains("--user-data-dir") && c.Contains(Data) && !c.Contains("--type=")) return (uint)o["ProcessId"];
+                // Claude Code's own claude.exe has the same name, so the folder decides.
+                bool desktop = Family == null ? e.StartsWith(Root + "\\app-", StringComparison.OrdinalIgnoreCase) : e.IndexOf("\\WindowsApps\\", StringComparison.OrdinalIgnoreCase) >= 0;
+                if (desktop && c.Contains("--user-data-dir") && c.Contains(DataName) && !c.Contains("--type=")) return (uint)o["ProcessId"];
             }
         return 0;
     }
